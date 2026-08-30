@@ -1,0 +1,205 @@
+-- ============================================================
+-- 🔥 MM2 AUTO FARM + AUTO CRATE + AUTO RESET
+-- ============================================================
+
+-- НАСТРОЙКИ (меняй под себя)
+getgenv().Config = {
+    AutoCollect = true,     -- Собирать монеты и ракушки
+    AutoCrate = true,       -- Открывать ящик при 1000 монет
+    AutoReset = true,       -- Респавниться после сбора всех монет
+    CollectRange = 80,      -- Радиус сбора
+    CrateOpenDelay = 1,     -- Задержка перед открытием ящика (сек)
+    ResetAfterCoins = 500,  -- Собирать N монет, затем респавн (если AutoReset = true)
+}
+
+-- ============================================================
+-- ПОДКЛЮЧЕНИЕ К ИГРЕ
+-- ============================================================
+
+local player = game.Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoidRootPart = character:WaitForChild("HumanoidRootPart")
+local humanoid = character:WaitForChild("Humanoid")
+
+-- Обновляем ссылки при респавне
+player.CharacterAdded:Connect(function(newChar)
+    character = newChar
+    humanoidRootPart = newChar:WaitForChild("HumanoidRootPart")
+    humanoid = newChar:WaitForChild("Humanoid")
+    print("🔄 Персонаж пересоздан")
+end)
+
+-- ============================================================
+-- ФУНКЦИЯ СБОРА МОНЕТ И РАКУШЕК
+-- ============================================================
+
+local function collectItems()
+    if not getgenv().Config.AutoCollect then return end
+
+    local items = {}
+    -- Ищем монеты и ракушки в workspace
+    for _, obj in pairs(workspace:GetDescendants()) do
+        if obj:IsA("Part") or obj:IsA("MeshPart") then
+            local name = obj.Name:lower()
+            if name:find("coin") or name:find("seashell") or name:find("shell") or name:find("candy") then
+                if obj:FindFirstChild("ClickDetector") or obj:FindFirstChild("ProximityPrompt") then
+                    table.insert(items, obj)
+                end
+            end
+        end
+    end
+
+    if #items == 0 then
+        -- Если нет монет и включён авто-респавн — делаем респавн
+        if getgenv().Config.AutoReset then
+            print("🔄 Нет монет — респавнюсь...")
+            humanoid.Health = 0
+            wait(1)
+        end
+        return
+    end
+
+    -- Сортируем по расстоянию (ближайшие первыми)
+    table.sort(items, function(a, b)
+        local distA = (humanoidRootPart.Position - a.Position).Magnitude
+        local distB = (humanoidRootPart.Position - b.Position).Magnitude
+        return distA < distB
+    end)
+
+    -- Берём ближайший объект
+    local target = items[1]
+    if not target then return end
+
+    local distance = (humanoidRootPart.Position - target.Position).Magnitude
+    if distance > getgenv().Config.CollectRange then
+        humanoidRootPart.CFrame = target.CFrame + Vector3.new(0, 2, 0)
+        wait(0.1)
+    end
+
+    -- Активируем сбор
+    local clickDetector = target:FindFirstChild("ClickDetector")
+    if clickDetector then
+        fireclickdetector(clickDetector)
+        wait(0.1)
+    end
+
+    local proximityPrompt = target:FindFirstChild("ProximityPrompt")
+    if proximityPrompt then
+        proximityPrompt:InputHoldBegin()
+        wait(0.2)
+        proximityPrompt:InputHoldEnd()
+        wait(0.1)
+    end
+end
+
+-- ============================================================
+-- ФУНКЦИЯ ОТКРЫТИЯ ЯЩИКА
+-- ============================================================
+
+local function openCrate()
+    if not getgenv().Config.AutoCrate then return end
+
+    local crates = {}
+    for _, obj in pairs(workspace:GetDescendants()) do
+        if obj:IsA("Part") or obj:IsA("MeshPart") then
+            local name = obj.Name:lower()
+            if name:find("crate") or name:find("box") or name:find("mystery") then
+                if obj:FindFirstChild("ClickDetector") or obj:FindFirstChild("ProximityPrompt") then
+                    table.insert(crates, obj)
+                end
+            end
+        end
+    end
+
+    if #crates == 0 then
+        print("⚠️ Ящики не найдены")
+        return
+    end
+
+    local crate = crates[math.random(1, #crates)]
+    if not crate then return end
+
+    humanoidRootPart.CFrame = crate.CFrame + Vector3.new(0, 2, 0)
+    wait(getgenv().Config.CrateOpenDelay)
+
+    local clickDetector = crate:FindFirstChild("ClickDetector")
+    if clickDetector then
+        fireclickdetector(clickDetector)
+        print("✅ Ящик открыт!")
+        return
+    end
+
+    local proximityPrompt = crate:FindFirstChild("ProximityPrompt")
+    if proximityPrompt then
+        proximityPrompt:InputHoldBegin()
+        wait(0.2)
+        proximityPrompt:InputHoldEnd()
+        print("✅ Ящик открыт!")
+        return
+    end
+
+    print("⚠️ Не удалось открыть ящик")
+end
+
+-- ============================================================
+-- ОТСЛЕЖИВАНИЕ МОНЕТ И АВТО-РЕСПАВН
+-- ============================================================
+
+local coinsCollected = 0
+local totalCoins = 0
+
+local function checkCoins()
+    local leaderstats = player:FindFirstChild("leaderstats")
+    if not leaderstats then return end
+
+    local coinsStat = leaderstats:FindFirstChild("Coins")
+    if not coinsStat then return end
+
+    local currentCoins = coinsStat.Value
+
+    -- Проверка для открытия ящика
+    if currentCoins >= totalCoins + 1000 then
+        totalCoins = currentCoins
+        print("🎯 Накоплено 1000 монет! Открываю ящик...")
+        openCrate()
+    else
+        totalCoins = currentCoins
+    end
+
+    -- Сбор статистики для респавна
+    if getgenv().Config.AutoReset then
+        coinsCollected = coinsCollected + (currentCoins - totalCoins)
+        if coinsCollected >= getgenv().Config.ResetAfterCoins then
+            print("🔄 Собрано " .. coinsCollected .. " монет — респавнюсь...")
+            coinsCollected = 0
+            humanoid.Health = 0
+            wait(1)
+        end
+    end
+end
+
+-- ============================================================
+-- ЗАПУСК
+-- ============================================================
+
+-- Сбор каждые 0.2 секунды
+game:GetService("RunService").Heartbeat:Connect(function()
+    collectItems()
+end)
+
+-- Проверка монет каждую секунду
+game:GetService("RunService").Stepped:Connect(function()
+    checkCoins()
+end)
+
+-- Первоначальная инициализация
+wait(1)
+totalCoins = player.leaderstats and player.leaderstats.Coins and player.leaderstats.Coins.Value or 0
+coinsCollected = 0
+
+print("🔥 СКРИПТ ЗАПУЩЕН!")
+print("🟢 Авто-сбор: " .. tostring(getgenv().Config.AutoCollect))
+print("🟢 Авто-ящик: " .. tostring(getgenv().Config.AutoCrate))
+print("🟢 Авто-респавн: " .. tostring(getgenv().Config.AutoReset))
+print("💎 Текущие монеты: " .. totalCoins)
+print("🔄 Респавн через " .. getgenv().Config.ResetAfterCoins .. " монет")
